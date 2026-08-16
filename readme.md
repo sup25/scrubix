@@ -200,10 +200,10 @@ See [docs/adr](docs/adr) for the reasoning behind a few of the less obvious choi
 - [x] ~~Custom redaction rules (API + UI)~~
 - [x] ~~Webhook alerts on redaction events~~
 - [x] ~~Gemini provider~~
+- [x] ~~Fly.io deployment~~
 - [ ] Webhook delivery log / dead-letter queue (view & replay failed deliveries from the dashboard)
 - [ ] OpenAI provider
 - [ ] Anthropic provider
-- [ ] Railway deployment
 
 ---
 
