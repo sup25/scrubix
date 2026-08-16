@@ -24,4 +24,9 @@ export const redactionRulesService = {
   delete: async (id: string): Promise<void> => {
     await api.delete(`/redaction-rules/${id}`);
   },
+
+  generatePattern: async (examples: string[]): Promise<string> => {
+    const res = await api.post("/redaction-rules/generate", { examples });
+    return res.data.pattern;
+  },
 };

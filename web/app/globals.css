@@ -13,48 +13,52 @@
 :root {
   --bg: #fafafa;
   --surface: #ffffff;
+  --surface-muted: #f4f4f5;
   --border: #e5e7eb;
   --text-primary: #111827;
   --text-muted: #6b7280;
   --accent: #2563eb;
   --accent-light: #eff6ff;
+  --accent-foreground: #ffffff;
   --danger: #ef4444;
   --danger-light: #fef2f2;
+  --danger-foreground: #ffffff;
   --success: #10b981;
   --success-light: #ecfdf5;
 
   /* shadcn-style slot tokens — consumed by bg-card, text-muted-foreground,
      bg-muted, text-destructive, bg-background, text-foreground, etc.
-     Built on top of the tokens above rather than duplicating values. */
+     These only ever derive from the base tokens above via var(...) — never
+     given their own hardcoded values — so light/dark stays a single source
+     of truth per color instead of two lists that can drift apart. */
   --background: var(--bg);
   --foreground: var(--text-primary);
   --card: var(--surface);
   --card-foreground: var(--text-primary);
-  --muted: #f4f4f5;
+  --muted: var(--surface-muted);
   --muted-foreground: var(--text-muted);
   --primary: var(--accent);
-  --primary-foreground: #ffffff;
+  --primary-foreground: var(--accent-foreground);
   --destructive: var(--danger);
-  --destructive-foreground: #ffffff;
+  --destructive-foreground: var(--danger-foreground);
   --input: var(--border);
   --ring: var(--accent);
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --background: #09090b;
-    --foreground: #fafafa;
-    --card: #18181b;
-    --card-foreground: #fafafa;
+    --bg: #09090b;
+    --surface: #18181b;
+    --surface-muted: #27272a;
     --border: #27272a;
-    --muted: #27272a;
-    --muted-foreground: #a1a1aa;
-    --primary: #3b82f6;
-    --primary-foreground: #09090b;
-    --destructive: #f87171;
-    --destructive-foreground: #09090b;
-    --input: #27272a;
-    --ring: #3b82f6;
+    --text-primary: #fafafa;
+    --text-muted: #a1a1aa;
+    --accent: #3b82f6;
+    --accent-light: #1e3a5f;
+    --danger: #f87171;
+    --danger-light: #451a1a;
+    --success: #34d399;
+    --success-light: #052e1f;
   }
 }
 

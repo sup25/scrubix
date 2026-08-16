@@ -8,15 +8,21 @@ import (
 	"github.com/jackc/pgx/v5/pgtype"
 	"github.com/jackc/pgx/v5/pgxpool"
 	db "github.com/sup25/scrubix/internal/db/generated"
+	"github.com/sup25/scrubix/internal/provider"
 )
 
 type Handler struct {
 	queries *db.Queries
+	// generator is used only by GenerateFromExamples; nil-safe (that
+	// endpoint reports itself unavailable rather than panicking) so tests
+	// and any future caller can omit it.
+	generator provider.Provider
 }
 
-func NewHandler(pool *pgxpool.Pool) *Handler {
+func NewHandler(pool *pgxpool.Pool, generator provider.Provider) *Handler {
 	return &Handler{
-		queries: db.New(pool),
+		queries:   db.New(pool),
+		generator: generator,
 	}
 }
 

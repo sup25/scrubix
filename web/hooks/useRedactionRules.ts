@@ -47,6 +47,10 @@ export function useRedactionRules() {
     },
   });
 
+  const generateMutation = useMutation({
+    mutationFn: redactionRulesService.generatePattern,
+  });
+
   const firstError =
     createMutation.error || toggleMutation.error || deleteMutation.error;
   const globalError = firstError ? getErrorMessage(firstError) : "";
@@ -58,6 +62,11 @@ export function useRedactionRules() {
     globalError,
     creating: createMutation.isPending,
     createRule: createMutation.mutateAsync,
+    generating: generateMutation.isPending,
+    generatePattern: generateMutation.mutateAsync,
+    generateError: generateMutation.error
+      ? getErrorMessage(generateMutation.error)
+      : "",
     toggleRule: (id: string, enabled: boolean) =>
       toggleMutation.mutate({ id, enabled }),
     deleteRule: (id: string) => {

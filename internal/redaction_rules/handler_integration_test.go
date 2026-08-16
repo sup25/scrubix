@@ -32,7 +32,7 @@ func TestRedactionRules_CreateListToggleDelete_RoundTrip(t *testing.T) {
 	pool := testutil.NewTestPool(t)
 	teamID := testutil.NewTestTeam(t, pool)
 
-	h := NewHandler(pool)
+	h := NewHandler(pool, nil)
 	router := newTestRouter(h, teamID)
 
 	// Create
@@ -101,7 +101,7 @@ func TestRedactionRules_Create_RejectsInvalidRegex(t *testing.T) {
 	pool := testutil.NewTestPool(t)
 	teamID := testutil.NewTestTeam(t, pool)
 
-	h := NewHandler(pool)
+	h := NewHandler(pool, nil)
 	router := newTestRouter(h, teamID)
 
 	body, _ := json.Marshal(map[string]string{

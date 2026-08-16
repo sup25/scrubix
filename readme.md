@@ -1,7 +1,7 @@
 # Scrubix
 
-[![backend](https://github.com/sup25/scrubix/actions/workflows/backend.yml/badge.svg)](https://github.com/<your-username>/scrubix/actions/workflows/backend.yml)
-[![frontend](https://github.com/sup25/scrubix/actions/workflows/frontend.yml/badge.svg)](https://github.com/<your-username>/scrubix/actions/workflows/frontend.yml)
+[![backend](https://github.com/sup25/scrubix/actions/workflows/backend.yml/badge.svg)](https://github.com/sup25/scrubix/actions/workflows/backend.yml)
+[![frontend](https://github.com/sup25/scrubix/actions/workflows/frontend.yml/badge.svg)](https://github.com/sup25/scrubix/actions/workflows/frontend.yml)
 
 A self-hostable, provider-agnostic AI proxy that redacts PII from LLM requests before they ever leave your infrastructure — with full audit logging, multi-tenant auth, Redis-backed caching and rate limiting, and an OpenAI-compatible API.
 

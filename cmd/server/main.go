@@ -49,7 +49,8 @@ func main() {
 	registry := provider.NewRegistry()
 	registeredProviders := []string{}
 
-	registry.Register(provider.NewGroqProvider(cfg.GroqAPIKey))
+	groqProvider := provider.NewGroqProvider(cfg.GroqAPIKey)
+	registry.Register(groqProvider)
 	registeredProviders = append(registeredProviders, "groq")
 
 	if cfg.GeminiAPIKey != "" {
@@ -71,7 +72,7 @@ func main() {
 	authMW := auth.NewAuthMiddleware(pool, cacheClient)
 	authHTTPHandler := authhandler.NewHandler(pool, cfg.JWTSecret, cfg.Env)
 	apiKeyHandler := api_key.NewHandler(pool, cacheClient)
-	redactionRulesHandler := redaction_rules.NewHandler(pool)
+	redactionRulesHandler := redaction_rules.NewHandler(pool, groqProvider)
 	handler := proxy.NewHandler(providerRouter, scanner, auditLogger, auditRepo, pool)
 
 	var proxyLimiter, authLimiter *ratelimit.Limiter
@@ -120,6 +121,7 @@ func main() {
 		dashboardRoutes.GET("/models", handler.GetModels)
 		dashboardRoutes.GET("/redaction-rules", redactionRulesHandler.List)
 		dashboardRoutes.POST("/redaction-rules", redactionRulesHandler.Create)
+		dashboardRoutes.POST("/redaction-rules/generate", redactionRulesHandler.GenerateFromExamples)
 		dashboardRoutes.PATCH("/redaction-rules/:id", redactionRulesHandler.Toggle)
 		dashboardRoutes.DELETE("/redaction-rules/:id", redactionRulesHandler.Delete)
 		dashboardRoutes.GET("/webhook-alerts", webhookHandler.List)
