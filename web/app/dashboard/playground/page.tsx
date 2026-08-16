@@ -158,6 +158,7 @@ export default function PlaygroundPage() {
         <textarea
           rows={1}
           value={input}
+          maxLength={32000}
           onChange={(e) => setInput(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === "Enter" && !e.shiftKey) {

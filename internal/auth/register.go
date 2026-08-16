@@ -33,7 +33,7 @@ func RegisterUser(ctx context.Context, pool *pgxpool.Pool, input RegisterInput) 
 	if err != nil {
 		return nil, err
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 
 	teamID := uuid.New()
 	_, err = tx.Exec(ctx, `INSERT INTO teams (id, name) VALUES ($1, $2)`, teamID, input.TeamName)

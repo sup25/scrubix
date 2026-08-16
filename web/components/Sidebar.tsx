@@ -14,6 +14,7 @@ import {
   X,
   Shield,
   Webhook,
+  BookOpen,
 } from "lucide-react";
 import { useAuth } from "@/lib/AuthContext";
 
@@ -26,6 +27,7 @@ const nav = [
   { label: "Webhooks", href: "/dashboard/webhooks", icon: Webhook },
   { label: "API Keys", href: "/dashboard/keys", icon: Key },
   { label: "Settings", href: "/dashboard/settings", icon: Settings },
+  { label: "Guide", href: "/dashboard/guide", icon: BookOpen },
 ];
 
 interface SidebarProps {

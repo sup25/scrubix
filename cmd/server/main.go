@@ -42,7 +42,7 @@ func main() {
 		log.Printf("warning: failed to connect to redis, API key auth will bypass cache: %v", err)
 		cacheClient = nil
 	} else {
-		defer cacheClient.Close()
+		defer func() { _ = cacheClient.Close() }()
 		log.Println("connected to redis")
 	}
 
@@ -109,6 +109,8 @@ func main() {
 	{
 		dashboardRoutes.GET("/me", authHTTPHandler.Me)
 		dashboardRoutes.POST("/logout", authHTTPHandler.Logout)
+		dashboardRoutes.PATCH("/team", authHTTPHandler.UpdateTeam)
+		dashboardRoutes.PATCH("/me/password", authHTTPHandler.ChangePassword)
 		dashboardRoutes.GET("/api-keys", apiKeyHandler.List)
 		dashboardRoutes.POST("/api-keys", apiKeyHandler.Create)
 		dashboardRoutes.DELETE("/api-keys/:id", apiKeyHandler.Revoke)

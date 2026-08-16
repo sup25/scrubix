@@ -3,6 +3,7 @@ package proxy
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log"
 	"net/http"
 	"regexp"
@@ -56,6 +57,13 @@ type incomingMessage struct {
 	Content string `json:"content"`
 }
 
+// MaxMessageContentLength caps a single message's character count before it's
+// forwarded to a provider. Without this, an oversized message would still get
+// PII-scanned and billed for before failing deep inside the provider call once
+// its context window is exceeded. 32k chars is a safety margin below typical
+// provider context windows (roughly 8k tokens).
+const MaxMessageContentLength = 32000
+
 // providerErrorStatus extracts the real upstream HTTP status code and message
 // from a provider error, if it's a *provider.ProviderError. Any other error
 // (network failure, JSON parsing bug, etc.) falls back to a generic 500 —
@@ -85,6 +93,14 @@ func (h *Handler) ChatCompletions(c *gin.Context) {
 	if len(req.Messages) == 0 {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "messages cannot be empty"})
 		return
+	}
+	for _, m := range req.Messages {
+		if len(m.Content) > MaxMessageContentLength {
+			c.JSON(http.StatusBadRequest, gin.H{
+				"error": fmt.Sprintf("message content exceeds maximum length of %d characters", MaxMessageContentLength),
+			})
+			return
+		}
 	}
 
 	// --- 2. extract team_id from context (set by middleware) ---

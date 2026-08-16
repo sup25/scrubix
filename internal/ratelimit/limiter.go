@@ -113,7 +113,7 @@ func (l *Limiter) Allow(ctx context.Context, key string) (Result, error) {
 	remaining := vals[1].(int64)
 
 	var resetAfter float64
-	fmt.Sscanf(vals[2].(string), "%f", &resetAfter)
+	_, _ = fmt.Sscanf(vals[2].(string), "%f", &resetAfter)
 
 	return Result{
 		Allowed:    allowed,

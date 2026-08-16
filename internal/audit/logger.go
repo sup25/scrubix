@@ -51,7 +51,7 @@ func (l *Logger) Log(ctx context.Context, entry LogEntry) error {
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback(ctx) // no-op if Commit succeeds
+	defer func() { _ = tx.Rollback(ctx) }() // no-op if Commit succeeds
 
 	var auditLogID string
 	err = tx.QueryRow(ctx, `

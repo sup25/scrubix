@@ -132,7 +132,7 @@ func (g *GroqProvider) ChatCompletion(ctx context.Context, req *UnifiedRequest) 
 	if err != nil {
 		return nil, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	respBody, err := io.ReadAll(resp.Body)
 	if err != nil {
@@ -182,7 +182,7 @@ func (g *GroqProvider) StreamChatCompletion(ctx context.Context, req *UnifiedReq
 		return nil, err
 	}
 	if resp.StatusCode != http.StatusOK {
-		defer resp.Body.Close()
+		defer func() { _ = resp.Body.Close() }()
 		respBody, _ := io.ReadAll(resp.Body)
 		return nil, parseGroqError(resp.StatusCode, respBody)
 	}
@@ -190,7 +190,7 @@ func (g *GroqProvider) StreamChatCompletion(ctx context.Context, req *UnifiedReq
 	out := make(chan StreamChunk)
 
 	go func() {
-		defer resp.Body.Close()
+		defer func() { _ = resp.Body.Close() }()
 		defer close(out)
 
 		scanner := bufio.NewScanner(resp.Body)

@@ -2,7 +2,6 @@ package proxy
 
 import (
 	"fmt"
-	"io"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
@@ -30,13 +29,13 @@ func StreamToClient(c *gin.Context, chunks <-chan provider.StreamChunk) *provide
 		case chunk, ok := <-chunks:
 			if !ok {
 				// channel closed — stream finished
-				fmt.Fprintf(w, "data: [DONE]\n\n")
+				_, _ = fmt.Fprintf(w, "data: [DONE]\n\n")
 				w.(http.Flusher).Flush()
 				return finalUsage
 			}
 
 			if chunk.Err != nil {
-				fmt.Fprintf(w, "data: {\"error\": \"%s\"}\n\n", chunk.Err.Error())
+				_, _ = fmt.Fprintf(w, "data: {\"error\": \"%s\"}\n\n", chunk.Err.Error())
 				w.(http.Flusher).Flush()
 				return finalUsage
 			}
@@ -45,9 +44,9 @@ func StreamToClient(c *gin.Context, chunks <-chan provider.StreamChunk) *provide
 				finalUsage = chunk.Usage
 			}
 
-			// write SSE event
-			fmt.Fprintf(w, "data: {\"content\": %q}\n\n", chunk.Content)
-			w.(io.Writer).Write([]byte(""))
+			// write SSE event — a broken client connection here has nothing
+			// actionable to do; the next clientGone check ends the loop.
+			_, _ = fmt.Fprintf(w, "data: {\"content\": %q}\n\n", chunk.Content)
 			w.(http.Flusher).Flush()
 		}
 	}
