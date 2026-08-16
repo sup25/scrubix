@@ -1,0 +1,47 @@
+# AI assistant / editor local state
+.claude/
+.cursor/
+.vscode/
+.idea/
+
+# Environment files — contain real secrets (DB password, JWT secret, API keys).
+# Never commit these; .env.example is the template that should be tracked.
+.env
+.env.local
+.env.*.local
+!.env.example
+
+# Go
+/bin/
+*.exe
+*.exe~
+*.dll
+*.so
+*.dylib
+*.test
+*.out
+go.work
+go.work.sum
+
+# Node / Next.js (web/ also has its own .gitignore; this is a root-level backstop)
+node_modules/
+.next/
+out/
+build/
+*.tsbuildinfo
+next-env.d.ts
+.turbo/
+
+# Test / coverage artifacts
+coverage/
+
+# Logs
+*.log
+npm-debug.log*
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Fly.io
+.fly/

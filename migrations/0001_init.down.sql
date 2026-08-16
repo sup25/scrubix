@@ -1,0 +1,7 @@
+DROP TABLE IF EXISTS webhook_alerts;
+DROP TABLE IF EXISTS redaction_events;
+DROP TABLE IF EXISTS audit_logs;
+DROP TABLE IF EXISTS redaction_rules;
+DROP TABLE IF EXISTS api_keys;
+DROP TABLE IF EXISTS users;
+DROP TABLE IF EXISTS teams;
