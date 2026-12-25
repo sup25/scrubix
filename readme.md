@@ -121,7 +121,7 @@ Once you have an API key from the dashboard:
 ```powershell
 $scrubixKey = "sk_scrubix_your_raw_key_here"
 $chatBody = @{
-  model = "llama-3.1-8b-instant"
+  model = "openai/gpt-oss-20b"
   messages = @(@{ role = "user"; content = "My email is john@test.com and card is 4242 4242 4242 4242" })
 } | ConvertTo-Json
 
@@ -137,7 +137,7 @@ curl http://localhost:8080/v1/chat/completions \
   -H "Authorization: Bearer sk_scrubix_your_raw_key_here" \
   -H "Content-Type: application/json" \
   -d '{
-    "model": "llama-3.1-8b-instant",
+    "model": "openai/gpt-oss-20b",
     "messages": [{"role": "user", "content": "My email is john@test.com and card is 4242 4242 4242 4242"}]
   }'
 ```
@@ -191,6 +191,8 @@ See [docs/adr](docs/adr) for the reasoning behind a few of the less obvious choi
 - **Webhook deliveries are not persisted** — a delivery attempt log / dead-letter table (to inspect and replay failed deliveries from the dashboard) would be the natural next step, but isn't built; failures are currently only visible in server logs
 - **Cost tracking is approximate** — Groq/Gemini pricing constants may drift from actual billing
 - **Only Groq and Gemini are active** — OpenAI and Anthropic providers are stubbed in the router but not implemented or registered
+- **Retired Llama models are replaced automatically** — Groq shut down `llama-3.1-8b-instant` and `llama-3.3-70b-versatile`, so requests for them run on `openai/gpt-oss-20b` and `openai/gpt-oss-120b`. Responses and audit logs name the model actually used
+- **gpt-oss reasoning counts toward `max_tokens`** — below 1024, Scrubix asks for low reasoning effort so the answer isn't cut off. Set `reasoning_effort` in the request to override this
 - **The login rate limit is per client address** — forwarding headers are ignored by default, so clients can't spoof their way past it. On Fly.io the address comes from `Fly-Client-IP`; behind any other reverse proxy, set `TRUSTED_PROXIES` to its IPs/CIDRs (comma-separated). Logins made through the dashboard's `/api` rewrite reach the API from the web server's address, so unless that address is trusted they share one limit
 - **`Secure` cookie flag follows `ENV`** — set `ENV=production` (with `SameSite=None` for cross-domain deployments) when deploying; defaults to `development` (non-secure) otherwise
 

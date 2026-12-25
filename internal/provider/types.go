@@ -22,6 +22,10 @@ type UnifiedRequest struct {
 	Temperature float32   `json:"temperature,omitempty"`
 	MaxTokens   int       `json:"max_tokens,omitempty"`
 	Stream      bool      `json:"stream,omitempty"`
+
+	// ReasoningEffort is the client's choice, or empty for the default.
+	// Only Groq uses it.
+	ReasoningEffort string `json:"reasoning_effort,omitempty"`
 }
 
 type TokenUsage struct {
@@ -65,5 +69,5 @@ type Provider interface {
 	Name() string
 	ChatCompletion(ctx context.Context, req *UnifiedRequest) (*UnifiedResponse, error)
 	StreamChatCompletion(ctx context.Context, req *UnifiedRequest) (<-chan StreamChunk, error)
-	CalculateCost(usage TokenUsage) float64
+	CalculateCost(model string, usage TokenUsage) float64
 }

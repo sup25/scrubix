@@ -137,7 +137,7 @@ Authorization: Bearer sk_scrubix_...
 Content-Type: application/json
 
 {
-  "model": "llama-3.3-70b-versatile",
+  "model": "openai/gpt-oss-120b",
   "messages": [
     { "role": "user", "content": "my email is jane@company.com" }
   ]

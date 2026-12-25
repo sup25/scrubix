@@ -57,6 +57,8 @@ type incomingRequest struct {
 	MaxTokens   int               `json:"max_tokens"`
 	Stream      bool              `json:"stream"`
 
+	ReasoningEffort string `json:"reasoning_effort"`
+
 	StreamOptions struct {
 		IncludeUsage bool `json:"include_usage"`
 	} `json:"stream_options"`
@@ -129,6 +131,8 @@ func (h *Handler) ChatCompletions(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "model is required"})
 		return
 	}
+	// From here on, responses and audit logs name the model actually used.
+	req.Model = provider.ResolveModel(req.Model)
 	if len(req.Messages) == 0 {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "messages cannot be empty"})
 		return
@@ -182,6 +186,8 @@ func (h *Handler) ChatCompletions(c *gin.Context) {
 		Temperature: req.Temperature,
 		MaxTokens:   req.MaxTokens,
 		Stream:      req.Stream,
+
+		ReasoningEffort: req.ReasoningEffort,
 	}
 
 	// --- 7. route to correct provider ---
@@ -296,7 +302,7 @@ func (h *Handler) logRequest(
 		PromptTokens:     usage.PromptTokens,
 		CompletionTokens: usage.CompletionTokens,
 		TotalTokens:      usage.TotalTokens,
-		CostUSD:          p.CalculateCost(usage),
+		CostUSD:          p.CalculateCost(req.Model, usage),
 		StatusCode:       statusCode,
 		LatencyMS:        time.Since(startTime).Milliseconds(),
 		ErrorMessage:     errMsg,

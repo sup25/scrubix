@@ -268,7 +268,7 @@ func (g *GeminiProvider) StreamChatCompletion(ctx context.Context, req *UnifiedR
 
 // --- cost ---
 
-func (g *GeminiProvider) CalculateCost(usage TokenUsage) float64 {
+func (g *GeminiProvider) CalculateCost(_ string, usage TokenUsage) float64 {
 	const inputPricePerMillion = 0.075
 	const outputPricePerMillion = 0.30
 
