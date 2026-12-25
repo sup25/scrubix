@@ -85,7 +85,9 @@ func (f *fakeProvider) StreamChatCompletion(_ context.Context, req *provider.Uni
 	return out, nil
 }
 
-func (f *fakeProvider) CalculateCost(u provider.TokenUsage) float64 { return float64(u.TotalTokens) }
+func (f *fakeProvider) CalculateCost(_ string, u provider.TokenUsage) float64 {
+	return float64(u.TotalTokens)
+}
 
 func post(p *fakeProvider, database *fakeDB, teamID, body string) (*httptest.ResponseRecorder, fakeAuditLogger) {
 	gin.SetMode(gin.TestMode)
@@ -290,4 +292,16 @@ func TestStream_SuccessIsAuditedWithUsage(t *testing.T) {
 	assert.Empty(t, entry.ErrorMessage)
 	assert.Equal(t, 18, entry.TotalTokens)
 	assert.Equal(t, 18.0, entry.CostUSD)
+}
+
+func TestChatCompletions_RetiredModelUsesReplacement(t *testing.T) {
+	p := &fakeProvider{}
+	body := `{"model":"llama-3.1-8b-instant","reasoning_effort":"high","messages":[{"role":"user","content":"hi"}]}`
+	w, entries := post(p, &fakeDB{}, testTeamID, body)
+
+	require.Equal(t, http.StatusOK, w.Code)
+	require.Len(t, p.requests, 1)
+	assert.Equal(t, "openai/gpt-oss-20b", p.requests[0].Model)
+	assert.Equal(t, "high", p.requests[0].ReasoningEffort)
+	assert.Equal(t, "openai/gpt-oss-20b", awaitEntry(t, entries).Model, "the audit log names the model used")
 }

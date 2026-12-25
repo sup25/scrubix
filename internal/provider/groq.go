@@ -40,6 +40,8 @@ type groqRequest struct {
 	MaxTokens   int           `json:"max_tokens,omitempty"`
 	Stream      bool          `json:"stream,omitempty"`
 
+	ReasoningEffort string `json:"reasoning_effort,omitempty"`
+
 	StreamOptions *groqStreamOptions `json:"stream_options,omitempty"`
 }
 
@@ -137,6 +139,22 @@ func parseGroqError(statusCode int, body []byte) error {
 	}
 }
 
+// lowReasoningBelow is the max_tokens under which gpt-oss gets low reasoning
+// effort. Its reasoning counts toward max_tokens, so at the default effort a
+// small limit can be used up before any answer is written.
+const lowReasoningBelow = 1024
+
+func reasoningEffort(req *UnifiedRequest) string {
+	if req.ReasoningEffort != "" {
+		return req.ReasoningEffort
+	}
+	if req.MaxTokens > 0 && req.MaxTokens < lowReasoningBelow &&
+		strings.HasPrefix(strings.ToLower(req.Model), "openai/gpt-oss") {
+		return "low"
+	}
+	return ""
+}
+
 // translation: UnifiedRequest -> groqRequest
 func toGroqRequest(req *UnifiedRequest) groqRequest {
 	messages := make([]groqMessage, len(req.Messages))
@@ -158,6 +176,8 @@ func toGroqRequest(req *UnifiedRequest) groqRequest {
 		Temperature: req.Temperature,
 		MaxTokens:   req.MaxTokens,
 		Stream:      req.Stream,
+
+		ReasoningEffort: reasoningEffort(req),
 	}
 	if req.Stream {
 		gReq.StreamOptions = &groqStreamOptions{IncludeUsage: true}
@@ -292,11 +312,14 @@ func (g *GroqProvider) StreamChatCompletion(ctx context.Context, req *UnifiedReq
 	return out, nil
 }
 
-// cost — Groq free tier is $0, but keeping real pricing for future
-func (g *GroqProvider) CalculateCost(usage TokenUsage) float64 {
-	// llama-3.3-70b pricing example
-	const inputPricePerMillion = 0.59
-	const outputPricePerMillion = 0.79
+// cost — Groq free tier is $0, but keeping real pricing for future.
+// Prices are per million tokens, from console.groq.com/docs/models.
+// Models without a known price are costed as gpt-oss-120b.
+func (g *GroqProvider) CalculateCost(model string, usage TokenUsage) float64 {
+	inputPricePerMillion, outputPricePerMillion := 0.33, 0.71
+	if strings.EqualFold(model, "openai/gpt-oss-20b") {
+		inputPricePerMillion, outputPricePerMillion = 0.17, 0.36
+	}
 
 	inputCost := float64(usage.PromptTokens) / 1_000_000 * inputPricePerMillion
 	outputCost := float64(usage.CompletionTokens) / 1_000_000 * outputPricePerMillion
