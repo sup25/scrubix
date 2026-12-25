@@ -84,6 +84,9 @@ func main() {
 	}
 
 	r := gin.Default()
+	if err := configureClientIP(r, cfg.OnFly, cfg.TrustedProxies); err != nil {
+		log.Fatal(err)
+	}
 	r.Use(proxy.CORSMiddleware(cfg.AllowedOrigin))
 	r.Use(proxy.RequestLoggerMiddleware())
 

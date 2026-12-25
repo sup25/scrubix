@@ -86,3 +86,87 @@ func TestScanner_ScanMessagesWithCustomRules_CombinesBuiltinAndCustom(t *testing
 	assert.Equal(t, 1, result.RedactedFields["email"])
 	assert.Equal(t, 1, result.RedactedFields["employee_id"])
 }
+
+func TestRedact_APIKeysWithUnderscores(t *testing.T) {
+	for _, key := range []string{
+		"sk-proj-AbCdEfGhIjKl_MnOpQrStUvWx12345678",
+		"sk-ant-api03-AbCdEfGh_IjKlMnOp-QrStUv",
+	} {
+		result := Redact("key "+key+" end", BuiltinPatterns)
+		assert.Equal(t, "key [API_KEY_REDACTED] end", result.CleanedText)
+	}
+}
+
+func TestRedact_PhoneFormats(t *testing.T) {
+	tests := []struct {
+		name  string
+		input string
+		want  string
+		count int
+	}{
+		{"two in a row", "415-555-0132 415-555-0133", "[PHONE_REDACTED] [PHONE_REDACTED]", 2},
+		{"two bare in a row", "4155550132 4155550133", "[PHONE_REDACTED] [PHONE_REDACTED]", 2},
+		{"bare ten digits", "call 4155550132.", "call [PHONE_REDACTED].", 1},
+		{"country code", "call +1 415-555-0132 now", "call [PHONE_REDACTED] now", 1},
+		{"country code at start", "+44 415 555 0132", "[PHONE_REDACTED]", 1},
+		{"E.164", "call +14155550132 now", "call [PHONE_REDACTED] now", 1},
+		{"country code then bare", "+1 4155550132", "[PHONE_REDACTED]", 1},
+		{"parentheses", "call (415) 555-0132 now", "call [PHONE_REDACTED] now", 1},
+		{"country code and parentheses", "+1 (415) 555-0132", "[PHONE_REDACTED]", 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			result := Redact(tt.input, BuiltinPatterns)
+			assert.Equal(t, tt.want, result.CleanedText)
+			assert.Equal(t, map[string]int{"phone": tt.count}, result.RedactedFields)
+		})
+	}
+}
+
+// Digit runs that merely look phone-ish must survive.
+func TestRedact_PhoneFalsePositives(t *testing.T) {
+	for _, text := range []string{
+		"unix time 1766570400",
+		"order 0123456789",
+		"invoice 41555501321",
+		"total 415555013",
+		"part 415-555-01325",
+	} {
+		result := Redact(text, BuiltinPatterns)
+		assert.Equal(t, text, result.CleanedText)
+	}
+}
+
+func TestRedact_CardsAreNotMistakenForPhones(t *testing.T) {
+	for _, card := range []string{
+		"4242 4242 4242 4242",
+		"4242-4242-4242-4242",
+		"4242424242424242",
+		"3782 822463 10005",
+		"378282246310005",
+	} {
+		result := Redact("card "+card+" ok", BuiltinPatterns)
+		assert.Equal(t, "card [CREDIT_CARD_REDACTED] ok", result.CleanedText)
+	}
+
+	result := Redact("4242 4242 4242 4242 415-555-0132", BuiltinPatterns)
+	assert.Equal(t, "[CREDIT_CARD_REDACTED] [PHONE_REDACTED]", result.CleanedText)
+}
+
+// The card pattern is a loose digit run, so it used to swallow most of two
+// adjacent SSNs and leave the last four digits behind.
+func TestRedact_AdjacentSSNs(t *testing.T) {
+	result := Redact("123-45-6789 987-65-4321", BuiltinPatterns)
+	assert.Equal(t, "[SSN_REDACTED] [SSN_REDACTED]", result.CleanedText)
+	assert.Equal(t, map[string]int{"ssn": 2}, result.RedactedFields)
+}
+
+func TestRedact_ReplacementIsLiteral(t *testing.T) {
+	custom := Pattern{
+		Name:    "price_code",
+		Regex:   regexp.MustCompile(`PC-(\d+)`),
+		Replace: "[$1 $name ${1} $$]",
+	}
+	result := Redact("code PC-123 here", []Pattern{custom})
+	assert.Equal(t, "code [$1 $name ${1} $$] here", result.CleanedText)
+}

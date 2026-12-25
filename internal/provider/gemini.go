@@ -63,6 +63,31 @@ type geminiResponse struct {
 	} `json:"usageMetadata"`
 }
 
+// geminiErrorResponse is the error shape Gemini returns on non-2xx responses:
+// {"error": {"code": 429, "message": "Quota exceeded...", "status": "RESOURCE_EXHAUSTED"}}
+type geminiErrorResponse struct {
+	Error struct {
+		Message string `json:"message"`
+	} `json:"error"`
+}
+
+// parseGeminiError builds a typed ProviderError from a non-2xx response,
+// falling back to the raw body if it isn't in the expected shape.
+func parseGeminiError(statusCode int, body []byte) error {
+	message := string(body)
+
+	var ge geminiErrorResponse
+	if err := json.Unmarshal(body, &ge); err == nil && ge.Error.Message != "" {
+		message = ge.Error.Message
+	}
+
+	return &ProviderError{
+		Provider:   "gemini",
+		StatusCode: statusCode,
+		Message:    message,
+	}
+}
+
 // --- translation: UnifiedRequest -> geminiRequest ---
 
 func toGeminiRequest(req *UnifiedRequest) geminiRequest {
@@ -100,12 +125,15 @@ func (g *GeminiProvider) ChatCompletion(ctx context.Context, req *UnifiedRequest
 		return nil, err
 	}
 
-	url := fmt.Sprintf("%s/models/%s:generateContent?key=%s", geminiBaseURL, req.Model, g.apiKey)
+	url := fmt.Sprintf("%s/models/%s:generateContent", geminiBaseURL, req.Model)
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
 	if err != nil {
 		return nil, err
 	}
 	httpReq.Header.Set("Content-Type", "application/json")
+	// Never put the key in the URL: network errors include the URL, and those
+	// end up in logs and audit entries.
+	httpReq.Header.Set("x-goog-api-key", g.apiKey)
 
 	resp, err := g.client.Do(httpReq)
 	if err != nil {
@@ -118,7 +146,7 @@ func (g *GeminiProvider) ChatCompletion(ctx context.Context, req *UnifiedRequest
 		return nil, err
 	}
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("gemini error %d: %s", resp.StatusCode, string(respBody))
+		return nil, parseGeminiError(resp.StatusCode, respBody)
 	}
 
 	var gResp geminiResponse
@@ -148,18 +176,33 @@ func (g *GeminiProvider) ChatCompletion(ctx context.Context, req *UnifiedRequest
 
 // --- streaming ---
 
+// openAIFinishReason translates Gemini's finishReason for streamed chunks.
+func openAIFinishReason(reason string) string {
+	switch reason {
+	case "MAX_TOKENS":
+		return "length"
+	case "SAFETY", "RECITATION", "BLOCKLIST", "PROHIBITED_CONTENT", "SPII":
+		return "content_filter"
+	default:
+		return "stop"
+	}
+}
+
 func (g *GeminiProvider) StreamChatCompletion(ctx context.Context, req *UnifiedRequest) (<-chan StreamChunk, error) {
 	body, err := json.Marshal(toGeminiRequest(req))
 	if err != nil {
 		return nil, err
 	}
 
-	url := fmt.Sprintf("%s/models/%s:streamGenerateContent?alt=sse&key=%s", geminiBaseURL, req.Model, g.apiKey)
+	url := fmt.Sprintf("%s/models/%s:streamGenerateContent?alt=sse", geminiBaseURL, req.Model)
 	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(body))
 	if err != nil {
 		return nil, err
 	}
 	httpReq.Header.Set("Content-Type", "application/json")
+	// Never put the key in the URL: network errors include the URL, and those
+	// end up in logs and audit entries.
+	httpReq.Header.Set("x-goog-api-key", g.apiKey)
 
 	resp, err := g.client.Do(httpReq)
 	if err != nil {
@@ -168,7 +211,7 @@ func (g *GeminiProvider) StreamChatCompletion(ctx context.Context, req *UnifiedR
 	if resp.StatusCode != http.StatusOK {
 		defer func() { _ = resp.Body.Close() }()
 		respBody, _ := io.ReadAll(resp.Body)
-		return nil, fmt.Errorf("gemini error %d: %s", resp.StatusCode, string(respBody))
+		return nil, parseGeminiError(resp.StatusCode, respBody)
 	}
 
 	out := make(chan StreamChunk)
@@ -187,7 +230,7 @@ func (g *GeminiProvider) StreamChatCompletion(ctx context.Context, req *UnifiedR
 
 			var gResp geminiResponse
 			if err := json.Unmarshal([]byte(data), &gResp); err != nil {
-				out <- StreamChunk{Err: err}
+				sendChunk(ctx, out, StreamChunk{Err: err})
 				return
 			}
 			if len(gResp.Candidates) == 0 {
@@ -203,17 +246,20 @@ func (g *GeminiProvider) StreamChatCompletion(ctx context.Context, req *UnifiedR
 
 			if gResp.Candidates[0].FinishReason != "" {
 				chunk.Done = true
+				chunk.FinishReason = openAIFinishReason(gResp.Candidates[0].FinishReason)
 				chunk.Usage = &TokenUsage{
 					PromptTokens:     gResp.UsageMetadata.PromptTokenCount,
 					CompletionTokens: gResp.UsageMetadata.CandidatesTokenCount,
 					TotalTokens:      gResp.UsageMetadata.TotalTokenCount,
 				}
 			}
-			out <- chunk
+			if !sendChunk(ctx, out, chunk) {
+				return
+			}
 		}
 
 		if err := scanner.Err(); err != nil {
-			out <- StreamChunk{Err: err}
+			sendChunk(ctx, out, StreamChunk{Err: err})
 		}
 	}()
 

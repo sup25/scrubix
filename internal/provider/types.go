@@ -43,6 +43,22 @@ type StreamChunk struct {
 	Done    bool
 	Usage   *TokenUsage
 	Err     error
+
+	// FinishReason is set along with Done, in OpenAI's vocabulary
+	// ("stop", "length", "content_filter", ...).
+	FinishReason string
+}
+
+// sendChunk delivers chunk unless ctx ends first, and reports whether it was
+// delivered. Provider stream goroutines must send through it: a plain channel
+// send blocks forever once the client disconnects and nobody is reading.
+func sendChunk(ctx context.Context, out chan<- StreamChunk, chunk StreamChunk) bool {
+	select {
+	case out <- chunk:
+		return true
+	case <-ctx.Done():
+		return false
+	}
 }
 
 type Provider interface {
