@@ -19,7 +19,8 @@ func Redact(text string, patterns []Pattern) RedactionResult {
 		matches := p.Regex.FindAllString(result.CleanedText, -1)
 		if len(matches) > 0 {
 			result.RedactedFields[p.Name] += len(matches)
-			result.CleanedText = p.Regex.ReplaceAllString(result.CleanedText, p.Replace)
+			// Literal: a "$" in a team's replacement text is not a capture reference.
+			result.CleanedText = p.Regex.ReplaceAllLiteralString(result.CleanedText, p.Replace)
 			result.WasRedacted = true
 			if p.RuleID != "" {
 				result.RuleIDs[p.Name] = p.RuleID

@@ -39,6 +39,60 @@ type groqRequest struct {
 	Temperature float32       `json:"temperature,omitempty"`
 	MaxTokens   int           `json:"max_tokens,omitempty"`
 	Stream      bool          `json:"stream,omitempty"`
+
+	StreamOptions *groqStreamOptions `json:"stream_options,omitempty"`
+}
+
+type groqStreamOptions struct {
+	IncludeUsage bool `json:"include_usage"`
+}
+
+type groqUsage struct {
+	PromptTokens     int `json:"prompt_tokens"`
+	CompletionTokens int `json:"completion_tokens"`
+	TotalTokens      int `json:"total_tokens"`
+}
+
+// groqStreamChunk is one streamed event. Usage arrives near the end of the
+// stream, under x_groq or at the top level (OpenAI's position), and possibly on
+// a chunk with no choices.
+type groqStreamChunk struct {
+	Choices []struct {
+		Delta struct {
+			Content string `json:"content"`
+		} `json:"delta"`
+		FinishReason string `json:"finish_reason"`
+	} `json:"choices"`
+	Usage *groqUsage `json:"usage"`
+	XGroq struct {
+		Usage *groqUsage `json:"usage"`
+		Error string     `json:"error"` // why the stream was stopped early
+	} `json:"x_groq"`
+	Error *struct {
+		Message string `json:"message"`
+	} `json:"error"`
+}
+
+func (c *groqStreamChunk) usage() *TokenUsage {
+	u := c.XGroq.Usage
+	if u == nil {
+		u = c.Usage
+	}
+	if u == nil {
+		return nil
+	}
+	usage := TokenUsage(*u)
+	return &usage
+}
+
+func (c *groqStreamChunk) err() error {
+	if c.Error != nil {
+		return fmt.Errorf("groq stream error: %s", c.Error.Message)
+	}
+	if c.XGroq.Error != "" {
+		return fmt.Errorf("groq stream error: %s", c.XGroq.Error)
+	}
+	return nil
 }
 
 type groqResponse struct {
@@ -50,15 +104,8 @@ type groqResponse struct {
 			Content string `json:"content"`
 		} `json:"message"`
 		FinishReason string `json:"finish_reason"`
-		Delta        struct {
-			Content string `json:"content"`
-		} `json:"delta"`
 	} `json:"choices"`
-	Usage struct {
-		PromptTokens     int `json:"prompt_tokens"`
-		CompletionTokens int `json:"completion_tokens"`
-		TotalTokens      int `json:"total_tokens"`
-	} `json:"usage"`
+	Usage groqUsage `json:"usage"`
 }
 
 // groqErrorResponse mirrors the OpenAI-compatible error shape Groq returns
@@ -105,13 +152,17 @@ func toGroqRequest(req *UnifiedRequest) groqRequest {
 		messages = append([]groqMessage{{Role: "system", Content: req.System}}, messages...)
 	}
 
-	return groqRequest{
+	gReq := groqRequest{
 		Model:       req.Model,
 		Messages:    messages,
 		Temperature: req.Temperature,
 		MaxTokens:   req.MaxTokens,
 		Stream:      req.Stream,
 	}
+	if req.Stream {
+		gReq.StreamOptions = &groqStreamOptions{IncludeUsage: true}
+	}
+	return gReq
 }
 
 // non-streaming
@@ -155,11 +206,7 @@ func (g *GroqProvider) ChatCompletion(ctx context.Context, req *UnifiedRequest) 
 		Model:        gResp.Model,
 		Content:      gResp.Choices[0].Message.Content,
 		FinishReason: gResp.Choices[0].FinishReason,
-		Usage: TokenUsage{
-			PromptTokens:     gResp.Usage.PromptTokens,
-			CompletionTokens: gResp.Usage.CompletionTokens,
-			TotalTokens:      gResp.Usage.TotalTokens,
-		},
+		Usage:        TokenUsage(gResp.Usage),
 	}, nil
 }
 
@@ -193,6 +240,8 @@ func (g *GroqProvider) StreamChatCompletion(ctx context.Context, req *UnifiedReq
 		defer func() { _ = resp.Body.Close() }()
 		defer close(out)
 
+		var usage *TokenUsage // sent with the last chunk, whether Done or Err
+		var finishReason string
 		scanner := bufio.NewScanner(resp.Body)
 		for scanner.Scan() {
 			line := scanner.Text()
@@ -201,26 +250,43 @@ func (g *GroqProvider) StreamChatCompletion(ctx context.Context, req *UnifiedReq
 			}
 			data := strings.TrimPrefix(line, "data: ")
 			if data == "[DONE]" {
-				out <- StreamChunk{Done: true}
+				sendChunk(ctx, out, StreamChunk{Done: true, FinishReason: finishReason, Usage: usage})
 				return
 			}
 
-			var gResp groqResponse
-			if err := json.Unmarshal([]byte(data), &gResp); err != nil {
-				out <- StreamChunk{Err: err}
+			var chunk groqStreamChunk
+			if err := json.Unmarshal([]byte(data), &chunk); err != nil {
+				sendChunk(ctx, out, StreamChunk{Err: err, Usage: usage})
 				return
 			}
-			if len(gResp.Choices) == 0 {
+			if u := chunk.usage(); u != nil {
+				usage = u
+			}
+			if err := chunk.err(); err != nil {
+				sendChunk(ctx, out, StreamChunk{Err: err, Usage: usage})
+				return
+			}
+			if len(chunk.Choices) == 0 {
+				continue
+			}
+			if r := chunk.Choices[0].FinishReason; r != "" {
+				finishReason = r
+			}
+			if chunk.Choices[0].Delta.Content == "" {
 				continue
 			}
 
-			content := gResp.Choices[0].Delta.Content
-			if content == "" {
-				continue
+			if !sendChunk(ctx, out, StreamChunk{Content: chunk.Choices[0].Delta.Content}) {
+				return
 			}
-
-			out <- StreamChunk{Content: content}
 		}
+
+		// Only [DONE] ends a complete stream, so getting here means it was cut short.
+		err := scanner.Err()
+		if err == nil {
+			err = io.ErrUnexpectedEOF
+		}
+		sendChunk(ctx, out, StreamChunk{Err: err, Usage: usage})
 	}()
 
 	return out, nil

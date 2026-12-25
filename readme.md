@@ -191,6 +191,7 @@ See [docs/adr](docs/adr) for the reasoning behind a few of the less obvious choi
 - **Webhook deliveries are not persisted** — a delivery attempt log / dead-letter table (to inspect and replay failed deliveries from the dashboard) would be the natural next step, but isn't built; failures are currently only visible in server logs
 - **Cost tracking is approximate** — Groq/Gemini pricing constants may drift from actual billing
 - **Only Groq and Gemini are active** — OpenAI and Anthropic providers are stubbed in the router but not implemented or registered
+- **The login rate limit is per client address** — forwarding headers are ignored by default, so clients can't spoof their way past it. On Fly.io the address comes from `Fly-Client-IP`; behind any other reverse proxy, set `TRUSTED_PROXIES` to its IPs/CIDRs (comma-separated). Logins made through the dashboard's `/api` rewrite reach the API from the web server's address, so unless that address is trusted they share one limit
 - **`Secure` cookie flag follows `ENV`** — set `ENV=production` (with `SameSite=None` for cross-domain deployments) when deploying; defaults to `development` (non-secure) otherwise
 
 ## Roadmap

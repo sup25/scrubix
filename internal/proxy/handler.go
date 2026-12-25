@@ -19,10 +19,16 @@ import (
 	"github.com/sup25/scrubix/internal/provider"
 )
 
+// auditLogger is the part of audit.Logger this handler needs, so tests can
+// capture entries without a database.
+type auditLogger interface {
+	Log(ctx context.Context, entry audit.LogEntry) error
+}
+
 type Handler struct {
 	router    *provider.Router
 	scanner   *pii.Scanner
-	logger    *audit.Logger
+	logger    auditLogger
 	auditRepo *audit.Repository
 	queries   *db.Queries
 }
@@ -50,6 +56,10 @@ type incomingRequest struct {
 	Temperature float32           `json:"temperature"`
 	MaxTokens   int               `json:"max_tokens"`
 	Stream      bool              `json:"stream"`
+
+	StreamOptions struct {
+		IncludeUsage bool `json:"include_usage"`
+	} `json:"stream_options"`
 }
 
 type incomingMessage struct {
@@ -74,6 +84,35 @@ func providerErrorStatus(err error) (statusCode int, message string) {
 		return pErr.StatusCode, pErr.Message
 	}
 	return http.StatusInternalServerError, "an unexpected error occurred while contacting the provider"
+}
+
+// loadCustomPatterns returns the team's enabled redaction rules. It fails if
+// any of them can't be loaded or compiled rather than returning a partial set.
+func (h *Handler) loadCustomPatterns(ctx context.Context, teamID string) ([]pii.Pattern, error) {
+	var teamUUID pgtype.UUID
+	if err := teamUUID.Scan(teamID); err != nil {
+		return nil, fmt.Errorf("invalid team id: %w", err)
+	}
+
+	rules, err := h.queries.GetEnabledRedactionRules(ctx, teamUUID)
+	if err != nil {
+		return nil, err
+	}
+
+	patterns := make([]pii.Pattern, 0, len(rules))
+	for _, r := range rules {
+		compiled, err := regexp.Compile(r.Pattern)
+		if err != nil {
+			return nil, fmt.Errorf("rule %q: %w", r.Name, err)
+		}
+		patterns = append(patterns, pii.Pattern{
+			Name:    r.Name,
+			Regex:   compiled,
+			Replace: r.Replacement,
+			RuleID:  r.ID.String(),
+		})
+	}
+	return patterns, nil
 }
 
 func (h *Handler) ChatCompletions(c *gin.Context) {
@@ -114,37 +153,16 @@ func (h *Handler) ChatCompletions(c *gin.Context) {
 	}
 
 	// --- 4. load team's custom redaction rules ---
-	var extraPatterns []pii.Pattern
-	var teamUUID pgtype.UUID
-	if err := teamUUID.Scan(teamID.(string)); err == nil {
-		customRules, err := h.queries.GetEnabledRedactionRules(c.Request.Context(), teamUUID)
-		if err != nil {
-			log.Printf("failed to load custom redaction rules: %v", err)
-		} else {
-			for _, r := range customRules {
-				compiled, err := regexp.Compile(r.Pattern)
-				if err != nil {
-					log.Printf("skipping invalid custom rule %q: %v", r.Name, err)
-					continue
-				}
-
-				// Format pgtype.UUID cleanly as a string back to our scanner
-				var ruleIDStr string
-				if r.ID.Valid {
-
-					if buf, err := r.ID.MarshalJSON(); err == nil {
-						ruleIDStr = string(buf[1 : len(buf)-1])
-					}
-				}
-
-				extraPatterns = append(extraPatterns, pii.Pattern{
-					Name:    r.Name,
-					Regex:   compiled,
-					Replace: r.Replacement,
-					RuleID:  ruleIDStr,
-				})
-			}
-		}
+	// If they can't be applied, refuse the request: forwarding it would send the
+	// provider text the team asked to have redacted.
+	teamIDStr, _ := teamID.(string)
+	extraPatterns, err := h.loadCustomPatterns(c.Request.Context(), teamIDStr)
+	if err != nil {
+		log.Printf("refusing request: custom redaction rules unavailable: %v", err)
+		c.JSON(http.StatusServiceUnavailable, gin.H{
+			"error": "custom redaction rules could not be applied, so the request was not forwarded",
+		})
+		return
 	}
 
 	scanResult := h.scanner.ScanMessagesWithCustomRules(rawMessages, extraPatterns)
@@ -185,15 +203,27 @@ func (h *Handler) ChatCompletions(c *gin.Context) {
 			return
 		}
 
-		finalUsage := StreamToClient(c, chunks)
+		finalUsage, streamErr := StreamToClient(c, chunks, streamMeta{
+			id:           "chatcmpl-" + requestID,
+			model:        req.Model,
+			includeUsage: req.StreamOptions.IncludeUsage,
+		})
 
 		// log after stream completes
 		usage := provider.TokenUsage{}
 		if finalUsage != nil {
 			usage = *finalUsage
 		}
+		// The client already got a 200 header, but a stream that broke partway
+		// is audited as the failure it was.
+		statusCode, errMsg := http.StatusOK, ""
+		if streamErr != nil {
+			statusCode, _ = providerErrorStatus(streamErr)
+			errMsg = streamErr.Error()
+			log.Printf("provider error mid-stream: %v", streamErr)
+		}
 		// PASS requestID HERE
-		h.logRequest(c, teamID, apiKeyID, requestID, p, req, scanResult, usage, http.StatusOK, startTime, "")
+		h.logRequest(c, teamID, apiKeyID, requestID, p, req, scanResult, usage, statusCode, startTime, errMsg)
 		return
 	}
 
